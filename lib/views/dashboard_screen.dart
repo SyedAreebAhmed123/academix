@@ -16,6 +16,8 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  String _searchQuery = "";
+
   @override
   void initState() {
     super.initState();
@@ -31,6 +33,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context,
       MaterialPageRoute(builder: (_) => const LoginScreen()),
     );
+  }
+
+  Future<void> _handleRefresh() async {
+    await Provider.of<CourseController>(context, listen: false).fetchCourses(isRefresh: true);
   }
 
   @override
@@ -60,70 +66,111 @@ class _DashboardScreenState extends State<DashboardScreen> {
         backgroundColor: AppTheme.primary,
         child: const Icon(Icons.add, color: Colors.white),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 30,
-                  backgroundColor: AppTheme.primary.withOpacity(0.1),
-                  child: const Icon(Icons.person_rounded, color: AppTheme.primary, size: 35),
+      body: RefreshIndicator(
+        onRefresh: _handleRefresh,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 30,
+                    backgroundColor: AppTheme.primary.withOpacity(0.1),
+                    child: const Icon(Icons.person_rounded, color: AppTheme.primary, size: 35),
+                  ),
+                  const SizedBox(width: 16),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Hello, $displayName!",
+                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                      ),
+                      const Text(
+                        "Welcome to your dashboard",
+                        style: TextStyle(color: AppTheme.textSecondary),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 30),
+              
+              // Search Bar
+              TextField(
+                onChanged: (value) {
+                  setState(() {
+                    _searchQuery = value.toLowerCase();
+                  });
+                },
+                decoration: InputDecoration(
+                  hintText: "Search subjects...",
+                  prefixIcon: const Icon(Icons.search),
+                  filled: true,
+                  fillColor: Colors.grey.withOpacity(0.1),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
-                const SizedBox(width: 16),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "Hello, $displayName!",
-                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                    ),
-                    const Text(
-                      "Welcome to your dashboard",
-                      style: TextStyle(color: AppTheme.textSecondary),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 40),
-            
-            const Text(
-              "Your Subjects",
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            
-            Consumer<CourseController>(
-              builder: (context, controller, child) {
-                if (controller.state == CourseListState.loading && controller.courses.isEmpty) {
-                  return const Center(child: CircularProgressIndicator());
-                } else if (controller.state == CourseListState.error && controller.courses.isEmpty) {
-                  return Center(
-                    child: Text(
-                      "Error: ${controller.errorMessage}",
-                      style: const TextStyle(color: Colors.red),
-                    ),
+              ),
+              const SizedBox(height: 30),
+              
+              const Text(
+                "Your Subjects",
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              
+              Consumer<CourseController>(
+                builder: (context, controller, child) {
+                  if (controller.state == CourseListState.loading && controller.courses.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.all(40.0),
+                      child: Center(child: CircularProgressIndicator()),
+                    );
+                  } else if (controller.state == CourseListState.error && controller.courses.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.all(40.0),
+                      child: Center(
+                        child: Text(
+                          "Error: ${controller.errorMessage}\nPull down to try again.",
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                      ),
+                    );
+                  } 
+                  
+                  final filteredCourses = controller.courses.where((course) {
+                    return course.title.toLowerCase().contains(_searchQuery) || 
+                           course.description.toLowerCase().contains(_searchQuery);
+                  }).toList();
+
+                  if (filteredCourses.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.all(40.0),
+                      child: Center(child: Text("No courses found. Add some!")),
+                    );
+                  }
+                  
+                  return ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: filteredCourses.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 16),
+                    itemBuilder: (context, index) {
+                      final course = filteredCourses[index];
+                      return _buildSubjectCard(context, course: course);
+                    },
                   );
-                } else if (controller.courses.isEmpty) {
-                  return const Center(child: Text("No courses found. Add some!"));
-                }
-                
-                return ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: controller.courses.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 16),
-                  itemBuilder: (context, index) {
-                    final course = controller.courses[index];
-                    return _buildSubjectCard(context, course: course);
-                  },
-                );
-              },
-            ),
-          ],
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

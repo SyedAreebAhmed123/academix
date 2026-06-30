@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import '../models/course_model.dart';
-import '../services/course_service.dart';
+import '../repositories/course_repository.dart';
 
 enum CourseListState { initial, loading, loaded, error }
 
 class CourseController extends ChangeNotifier {
-  final CourseService _courseService = CourseService();
+  final CourseRepository _courseRepository;
+
+  CourseController(this._courseRepository);
 
   List<CourseModel> _courses = [];
   List<CourseModel> get courses => _courses;
@@ -25,14 +27,16 @@ class CourseController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Fetch course list from API
-  Future<void> fetchCourses() async {
-    _state = CourseListState.loading;
-    _errorMessage = null;
-    notifyListeners();
+  // Fetch course list from API (with local storage fallback via repo)
+  Future<void> fetchCourses({bool isRefresh = false}) async {
+    if (!isRefresh) {
+      _state = CourseListState.loading;
+      _errorMessage = null;
+      notifyListeners();
+    }
 
     try {
-      _courses = await _courseService.fetchCourses();
+      _courses = await _courseRepository.getCourses();
       _state = CourseListState.loaded;
     } catch (e) {
       _errorMessage = e.toString().replaceAll('Exception: ', '');
@@ -41,96 +45,133 @@ class CourseController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Add course (Create - POST)
+  // Add course (Create - POST) - Optimistic
   Future<bool> addCourse(String title, String description) async {
     _isActionLoading = true;
     _errorMessage = null;
     notifyListeners();
 
-    try {
-      // Create a temporary course model with default fields for styling.
-      // The API returns the fields we post.
-      final newCourse = CourseModel(
-        title: title,
-        description: description,
-        schedule: "TBD",
-        primaryColor: Colors.blue,
-        icon: Icons.school_rounded,
-      );
+    // Create optimistic course (generate temp negative ID for UI consistency)
+    final optimisticId = -(_courses.length + 1);
+    final optimisticCourse = CourseModel(
+      id: optimisticId,
+      title: title,
+      description: description,
+      schedule: "TBD",
+      primaryColor: Colors.blue,
+      icon: Icons.school_rounded,
+    );
 
-      final created = await _courseService.createCourse(newCourse);
+    // Optimistically update UI
+    _courses.insert(0, optimisticCourse);
+    await _courseRepository.syncLocalState(_courses); // Save optimistic state
+    notifyListeners();
+
+    try {
+      final created = await _courseRepository.createCourse(optimisticCourse);
       
-      // Since JSONPlaceholder doesn't actually save the data but returns the created object,
-      // we prepend the returned course to our local in-memory list for instant UI updates.
-      _courses.insert(0, created);
+      // Replace optimistic course with actual created course
+      final index = _courses.indexWhere((c) => c.id == optimisticId);
+      if (index != -1) {
+        _courses[index] = created;
+      } else {
+        _courses.insert(0, created);
+      }
+      await _courseRepository.syncLocalState(_courses);
+      
       _isActionLoading = false;
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      // Rollback
+      _courses.removeWhere((c) => c.id == optimisticId);
+      await _courseRepository.syncLocalState(_courses);
+      
+      _errorMessage = 'Failed to add course: ${e.toString().replaceAll('Exception: ', '')}';
       _isActionLoading = false;
       notifyListeners();
       return false;
     }
   }
 
-  // Update course (Update - PUT)
+  // Update course (Update - PUT) - Optimistic
   Future<bool> updateCourse(int id, String title, String description) async {
     _isActionLoading = true;
     _errorMessage = null;
     notifyListeners();
 
+    final existingIndex = _courses.indexWhere((c) => c.id == id);
+    if (existingIndex == -1) {
+      _errorMessage = "Course not found.";
+      _isActionLoading = false;
+      notifyListeners();
+      return false;
+    }
+
+    final originalCourse = _courses[existingIndex];
+    final optimisticCourse = originalCourse.copyWith(
+      title: title,
+      description: description,
+    );
+
+    // Optimistically update UI
+    _courses[existingIndex] = optimisticCourse;
+    await _courseRepository.syncLocalState(_courses);
+    notifyListeners();
+
     try {
-      // Find the existing course to preserve its styling (color, schedule, icon)
-      final existingIndex = _courses.indexWhere((c) => c.id == id);
-      if (existingIndex == -1) {
-        throw Exception("Course with ID $id not found in memory.");
-      }
-
-      final existingCourse = _courses[existingIndex];
-      final updatedCourse = existingCourse.copyWith(
-        title: title,
-        description: description,
-      );
-
-      final result = await _courseService.updateCourse(updatedCourse);
+      final result = await _courseRepository.updateCourse(optimisticCourse);
       
-      // Update in local memory list
+      // Update with server result, maintaining deterministic styling
       _courses[existingIndex] = result.copyWith(
-        // Keep the deterministic UI style parameters from local state, 
-        // as the PUT request resets color/schedule/icon parameters
-        schedule: existingCourse.schedule,
-        primaryColor: existingCourse.primaryColor,
-        icon: existingCourse.icon,
+        schedule: originalCourse.schedule,
+        primaryColor: originalCourse.primaryColor,
+        icon: originalCourse.icon,
       );
+      await _courseRepository.syncLocalState(_courses);
       
       _isActionLoading = false;
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      // Rollback
+      _courses[existingIndex] = originalCourse;
+      await _courseRepository.syncLocalState(_courses);
+      
+      _errorMessage = 'Failed to update course: ${e.toString().replaceAll('Exception: ', '')}';
       _isActionLoading = false;
       notifyListeners();
       return false;
     }
   }
 
-  // Delete course (Delete - DELETE)
+  // Delete course (Delete - DELETE) - Optimistic
   Future<bool> deleteCourse(int id) async {
     _isActionLoading = true;
     _errorMessage = null;
     notifyListeners();
 
+    final existingIndex = _courses.indexWhere((c) => c.id == id);
+    if (existingIndex == -1) return false;
+
+    final courseToDelete = _courses[existingIndex];
+
+    // Optimistically remove
+    _courses.removeAt(existingIndex);
+    await _courseRepository.syncLocalState(_courses);
+    notifyListeners();
+
     try {
-      await _courseService.deleteCourse(id);
-      
-      // Remove from local memory list
-      _courses.removeWhere((c) => c.id == id);
+      await _courseRepository.deleteCourse(id);
       _isActionLoading = false;
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      // Rollback
+      _courses.insert(existingIndex, courseToDelete);
+      await _courseRepository.syncLocalState(_courses);
+      
+      _errorMessage = 'Failed to delete course: ${e.toString().replaceAll('Exception: ', '')}';
       _isActionLoading = false;
       notifyListeners();
       return false;
