@@ -1,12 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/course_controller.dart';
+import '../models/course_model.dart';
 import 'theme/app_theme.dart';
 import 'login_screen.dart';
 import 'course_detail_screen.dart';
+import 'add_edit_course_screen.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<CourseController>(context, listen: false).fetchCourses();
+    });
+  }
 
   void _logout(BuildContext context) {
     final authController = Provider.of<AuthController>(context, listen: false);
@@ -19,8 +35,8 @@ class DashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = Provider.of<AuthController>(context);
-    final displayName = controller.currentUser?.firstName ?? "Student";
+    final authController = Provider.of<AuthController>(context);
+    final displayName = authController.currentUser?.firstName ?? "Student";
 
     return Scaffold(
       appBar: AppBar(
@@ -33,6 +49,16 @@ class DashboardScreen extends StatelessWidget {
           ),
           const SizedBox(width: 8),
         ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const AddEditCourseScreen()),
+          );
+        },
+        backgroundColor: AppTheme.primary,
+        child: const Icon(Icons.add, color: Colors.white),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
@@ -70,31 +96,32 @@ class DashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             
-            _buildSubjectCard(
-              context,
-              title: "Mobile App Development",
-              description: "Learn to build cross-platform applications using Flutter and modern frameworks.",
-              icon: Icons.smartphone_rounded,
-              color: Colors.blue,
-              schedule: "Mon, Wed • 10:00 AM",
-            ),
-            const SizedBox(height: 16),
-            _buildSubjectCard(
-              context,
-              title: "Software Re-engineering",
-              description: "Study techniques for analyzing and transforming legacy software systems.",
-              icon: Icons.auto_fix_high_rounded,
-              color: Colors.purple,
-              schedule: "Tue, Thu • 02:00 PM",
-            ),
-            const SizedBox(height: 16),
-            _buildSubjectCard(
-              context,
-              title: "Management Information Systems (MIS)",
-              description: "Understand the strategic role of information systems in business management.",
-              icon: Icons.business_rounded,
-              color: Colors.orange,
-              schedule: "Fri • 09:00 AM",
+            Consumer<CourseController>(
+              builder: (context, controller, child) {
+                if (controller.state == CourseListState.loading && controller.courses.isEmpty) {
+                  return const Center(child: CircularProgressIndicator());
+                } else if (controller.state == CourseListState.error && controller.courses.isEmpty) {
+                  return Center(
+                    child: Text(
+                      "Error: ${controller.errorMessage}",
+                      style: const TextStyle(color: Colors.red),
+                    ),
+                  );
+                } else if (controller.courses.isEmpty) {
+                  return const Center(child: Text("No courses found. Add some!"));
+                }
+                
+                return ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: controller.courses.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 16),
+                  itemBuilder: (context, index) {
+                    final course = controller.courses[index];
+                    return _buildSubjectCard(context, course: course);
+                  },
+                );
+              },
             ),
           ],
         ),
@@ -102,14 +129,7 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSubjectCard(
-    BuildContext context, {
-    required String title,
-    required String description,
-    required IconData icon,
-    required Color color,
-    required String schedule,
-  }) {
+  Widget _buildSubjectCard(BuildContext context, {required CourseModel course}) {
     return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -117,12 +137,7 @@ class DashboardScreen extends StatelessWidget {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => CourseDetailScreen(
-                title: title,
-                description: description,
-                schedule: schedule,
-                primaryColor: color,
-              ),
+              builder: (_) => CourseDetailScreen(course: course),
             ),
           );
         },
@@ -133,10 +148,10 @@ class DashboardScreen extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
+                  color: course.primaryColor.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(icon, color: color, size: 28),
+                child: Icon(course.icon, color: course.primaryColor, size: 28),
               ),
               const SizedBox(width: 20),
               Expanded(
@@ -144,12 +159,14 @@ class DashboardScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      title,
+                      course.title,
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      schedule,
+                      course.schedule,
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primary),
                     ),
                   ],
@@ -163,3 +180,4 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 }
+

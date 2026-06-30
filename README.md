@@ -19,3 +19,11 @@
 
 ### Course Details
 ![Course Details](./screenshots/Course-Details.png)
+
+## API Integration (CRUD)
+- **API Used:** JSONPlaceholder
+- **Documentation Reference:** [JSONPlaceholder Guide](https://jsonplaceholder.typicode.com/guide)
+- **Branch Name:** `feature/course-api-integration`
+
+### API Dashboard Screenshot
+![API Dashboard](./screenshots/API-Dashboard.png)

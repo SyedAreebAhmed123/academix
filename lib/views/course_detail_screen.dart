@@ -1,19 +1,45 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../models/course_model.dart';
+import '../controllers/course_controller.dart';
 import 'theme/app_theme.dart';
+import 'add_edit_course_screen.dart';
 
 class CourseDetailScreen extends StatelessWidget {
-  final String title;
-  final String description;
-  final String schedule;
-  final Color primaryColor;
+  final CourseModel course;
 
   const CourseDetailScreen({
     super.key,
-    required this.title,
-    required this.description,
-    required this.schedule,
-    required this.primaryColor,
+    required this.course,
   });
+
+  void _confirmDelete(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Delete Course"),
+        content: const Text("Are you sure you want to delete this course?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              if (course.id != null) {
+                final success = await Provider.of<CourseController>(context, listen: false).deleteCourse(course.id!);
+                if (success && context.mounted) {
+                  Navigator.pop(context);
+                }
+              }
+            },
+            child: const Text("Delete", style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,6 +49,23 @@ class CourseDetailScreen extends StatelessWidget {
           SliverAppBar(
             expandedHeight: 250,
             pinned: true,
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.edit),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AddEditCourseScreen(course: course),
+                    ),
+                  );
+                },
+              ),
+              IconButton(
+                icon: const Icon(Icons.delete),
+                onPressed: () => _confirmDelete(context),
+              ),
+            ],
             flexibleSpace: FlexibleSpaceBar(
               background: Stack(
                 fit: StackFit.expand,
@@ -46,7 +89,7 @@ class CourseDetailScreen extends StatelessWidget {
                 ],
               ),
               title: Text(
-                title,
+                course.title,
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
@@ -66,14 +109,14 @@ class CourseDetailScreen extends StatelessWidget {
                   _buildInfoSection(
                     context,
                     title: "About this Subject",
-                    content: description,
+                    content: course.description,
                     icon: Icons.info_outline_rounded,
                   ),
                   const SizedBox(height: 32),
                   _buildInfoSection(
                     context,
                     title: "Schedule",
-                    content: schedule,
+                    content: course.schedule,
                     icon: Icons.calendar_today_rounded,
                   ),
                   const SizedBox(height: 32),
@@ -112,7 +155,7 @@ class CourseDetailScreen extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(icon, color: primaryColor, size: 24),
+            Icon(icon, color: course.primaryColor, size: 24),
             const SizedBox(width: 12),
             Text(
               title,
